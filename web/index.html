@@ -3,7 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1f4fd1">
+  <meta name="theme-color" content="#151a24">
+  <script>
+    // 화면이 그려지기 전에 테마 적용 (기본: 어둡게)
+    (function () {
+      var t = localStorage.getItem("theme") || "dark";
+      var dark = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      document.querySelector('meta[name="theme-color"]').content = dark ? "#151a24" : "#1f4fd1";
+    })();
+  </script>
   <title>업무일지</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">

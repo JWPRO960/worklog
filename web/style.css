@@ -1,7 +1,19 @@
+/* 밝은 테마 */
 :root {
-  --blue: #1f4fd1; --blue-soft: #e8eefc; --red: #d93a3a; --red-soft: #fdecec;
-  --green: #1e8a4c; --bg: #f4f6fb; --card: #fff; --line: #dde2ec; --text: #1c2333; --muted: #6b7489;
+  color-scheme: light;
+  --blue: #1f4fd1; --blue-soft: #e8eefc; --red: #d93a3a; --red-soft: #fdecec; --red-line: #f3b5b5;
+  --green: #1e8a4c; --green-soft: #e3f4ea; --amber: #a26a00; --amber-soft: #fff3dc; --star: #e0a100;
+  --bg: #f4f6fb; --card: #fff; --line: #dde2ec; --text: #1c2333; --muted: #6b7489; --off: #eef0f4;
+  --header: #1f4fd1; --toast-bg: #1c2333; --toast-fg: #fff;
   --radius: 12px;
+}
+/* 어두운 테마 (설정에서 '어둡게' 또는 '폰 설정 따라가기' + 폰이 다크 모드) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --blue: #4c7dff; --blue-soft: #1d2a4d; --red: #ff6b6b; --red-soft: #3a1f24; --red-line: #6b2e36;
+  --green: #4cc38a; --green-soft: #17352a; --amber: #f0b44c; --amber-soft: #3a2e14; --star: #f0c24c;
+  --bg: #0f1218; --card: #181c25; --line: #2a3040; --text: #e6e9f0; --muted: #8b93a7; --off: #222836;
+  --header: #151a24; --toast-bg: #e6e9f0; --toast-fg: #0f1218;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -9,11 +21,11 @@ html, body { margin: 0; background: var(--bg); color: var(--text);
   font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; font-size: 16px; }
 body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
-  padding: 14px 16px; background: var(--blue); color: #fff; }
+  padding: 14px 16px; background: var(--header); color: #fff; border-bottom: 1px solid var(--line); }
 .top h1 { margin: 0; font-size: 19px; }
 .streak { font-size: 14px; font-weight: 600; }
 main { max-width: 860px; margin: 0 auto; padding: 14px; }
-.tabs { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid var(--line);
+.tabs { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--card); border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
 .tabs a { flex: 1; text-align: center; padding: 12px 0 14px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 600; }
 .tabs a.on { color: var(--blue); }
@@ -21,7 +33,7 @@ main { max-width: 860px; margin: 0 auto; padding: 14px; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
 .card h2 { margin: 0 0 10px; font-size: 16px; }
-.alert { background: var(--red-soft); border-color: #f3b5b5; }
+.alert { background: var(--red-soft); border-color: var(--red-line); }
 .alert h2 { color: var(--red); }
 .muted { color: var(--muted); font-size: 14px; }
 .center { text-align: center; }
@@ -32,48 +44,48 @@ main { max-width: 860px; margin: 0 auto; padding: 14px; }
 label { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin: 12px 0 5px; }
 label .req { color: var(--red); }
 input[type=text], input[type=email], input[type=password], input[type=date], select, textarea {
-  width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: #fff; color: var(--text); }
+  width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--card); color: var(--text); }
 textarea { min-height: 84px; resize: vertical; line-height: 1.5; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--blue); border-color: transparent; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 11px 16px; border-radius: 10px;
-  border: 1px solid var(--line); background: #fff; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
+  border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
 .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
-.btn.danger { color: var(--red); border-color: #f3b5b5; }
+.btn.danger { color: var(--red); border-color: var(--red-line); }
 .btn.small { padding: 6px 10px; font-size: 13px; }
 .btn.block { width: 100%; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.chip { padding: 7px 12px; border-radius: 99px; border: 1px solid var(--line); background: #fff; font-size: 14px; cursor: pointer; }
+.chip { padding: 7px 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 14px; cursor: pointer; }
 .chip.on { background: var(--blue); color: #fff; border-color: var(--blue); }
-.chip.missing { background: var(--red-soft); color: var(--red); border-color: #f3b5b5; }
+.chip.missing { background: var(--red-soft); color: var(--red); border-color: var(--red-line); }
 
 .entry { display: block; color: inherit; text-decoration: none; padding: 12px 0; border-top: 1px solid var(--line); }
 .entry:first-child { border-top: 0; }
 .entry .t { font-weight: 700; }
 .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--blue-soft); color: var(--blue); margin-right: 4px; }
-.tag.done { background: #e3f4ea; color: var(--green); }
-.tag.hold { background: #fff3dc; color: #a26a00; }
-.star { color: #e0a100; }
+.tag.done { background: var(--green-soft); color: var(--green); }
+.tag.hold { background: var(--amber-soft); color: var(--amber); }
+.star { color: var(--star); }
 
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: 13px; }
 .cal .h { color: var(--muted); font-weight: 700; padding: 4px 0; }
-.cal .d { color: inherit; text-decoration: none; padding: 8px 0; border-radius: 8px; background: #fff; border: 1px solid var(--line); cursor: pointer; }
+.cal .d { color: inherit; text-decoration: none; padding: 8px 0; border-radius: 8px; background: var(--card); border: 1px solid var(--line); cursor: pointer; }
 .cal .d.has { background: var(--blue); color: #fff; border-color: var(--blue); }
-.cal .d.miss { background: var(--red-soft); color: var(--red); border-color: #f3b5b5; }
-.cal .d.off { background: #eef0f4; color: var(--muted); }
+.cal .d.miss { background: var(--red-soft); color: var(--red); border-color: var(--red-line); }
+.cal .d.off { background: var(--off); color: var(--muted); }
 .cal .d.sel { outline: 2px solid var(--text); }
 .cal .d.blank { visibility: hidden; }
 
 .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-.photo { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
-.photo img { width: 100%; height: 120px; object-fit: cover; display: block; background: #eee; }
+.photo { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+.photo img { width: 100%; height: 120px; object-fit: cover; display: block; background: var(--off); }
 .photo input { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 8px; font-size: 13px; }
-.photo .x { display: block; width: 100%; border: 0; border-top: 1px solid var(--line); background: #fff; color: var(--red); padding: 6px; font-size: 13px; cursor: pointer; }
+.photo .x { display: block; width: 100%; border: 0; border-top: 1px solid var(--line); background: var(--card); color: var(--red); padding: 6px; font-size: 13px; cursor: pointer; }
 
-pre.report { white-space: pre-wrap; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px;
+pre.report { white-space: pre-wrap; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px;
   font-family: inherit; font-size: 14px; line-height: 1.6; margin: 0; }
-.toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: #1c2333; color: #fff;
+.toast { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--toast-bg); color: var(--toast-fg);
   padding: 10px 16px; border-radius: 99px; font-size: 14px; z-index: 20; max-width: 90vw; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--text); margin: 12px 0 0; }
 .check input { width: 20px; height: 20px; }

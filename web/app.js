@@ -27,6 +27,17 @@ function statusTag(s) {
 }
 function fail(e) { console.error(e); toast("오류: " + (e?.message || e), 4000); }
 
+/* ================= 테마 ================= */
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+const getTheme = () => localStorage.getItem("theme") || "dark";
+function applyTheme() {
+  const t = getTheme();
+  const dark = t === "dark" || (t === "auto" && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $('meta[name="theme-color"]')?.setAttribute("content", dark ? "#151a24" : "#1f4fd1");
+}
+darkQuery.addEventListener("change", applyTheme); // 폰 설정이 바뀌면 바로 반영
+
 /* ================= 상태 ================= */
 let sb, user, projects = [];
 let installPrompt = null;
@@ -634,12 +645,20 @@ async function renderSettings() {
     ${(offs || []).map((o) => `<div class="row between" style="margin-top:8px"><span>${o.off_date} (${WD[parse(o.off_date).getDay()]}) · ${esc(o.reason)}</span>
       <button class="btn small danger" data-deloff="${o.off_date}">취소</button></div>`).join("")}</div>
 
+  <div class="card"><h2>🌙 화면</h2>
+    <div class="chips" id="s_theme">${[["dark", "어둡게"], ["light", "밝게"], ["auto", "폰 설정 따라가기"]].map(([k, n]) =>
+      `<button class="chip ${getTheme() === k ? "on" : ""}" data-theme="${k}">${n}</button>`).join("")}</div></div>
+
   <div class="card"><h2>기타</h2>
     ${installPrompt ? `<button class="btn block" id="s_install">📲 홈 화면에 설치</button>` : `<p class="muted">홈 화면 설치: Chrome 메뉴(⋮) → '홈 화면에 추가' 또는 '앱 설치'</p>`}
     <button class="btn block" style="margin-top:8px" id="s_backup">💾 전체 백업 다운로드 (JSON)</button>
     <p class="muted" style="margin-top:12px">${esc(user.email)}</p>
     <button class="btn danger block" id="s_logout">로그아웃</button></div>`;
 
+  $$("#s_theme .chip").forEach((c) => (c.onclick = () => {
+    localStorage.setItem("theme", c.dataset.theme); applyTheme();
+    $$("#s_theme .chip").forEach((x) => x.classList.toggle("on", x === c));
+  }));
   $("#s_push").onclick = async () => { try { await enablePush(); toast("알림을 켰어요 🔔"); renderSettings(); } catch (e) { fail(e); } };
   $("#s_test").onclick = async () => {
     try {
