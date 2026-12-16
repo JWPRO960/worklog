@@ -1,5 +1,8 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY } from "./config.js";
+import { openEditor, openViewer, composite, hasAnn } from "./annotate.js";
+// 주석 그리기는 PC(마우스·넓은 화면)에서만
+const canAnnotate = () => matchMedia("(pointer: fine)").matches && innerWidth >= 900;
 
 /* ================= 공통 도구 ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -433,9 +436,33 @@ async function renderWrite(q) {
 
   const drawPhotos = () => {
     const all = [...oldPhotos.filter((p) => !p.deleted).map((p, i) => ({ p, kind: "old", i })), ...newPhotos.map((p, i) => ({ p, kind: "new", i }))];
-    $("#f_photos").innerHTML = all.map(({ p, kind, i }) => `<div class="photo"><img src="${p.url}" alt="">
+    const pc = canAnnotate();
+    $("#f_photos").innerHTML = all.map(({ p, kind, i }) => `<div class="photo">
+      <div class="ph-wrap" data-k="${kind}" data-i="${i}"><img src="${p.url}" alt="">${hasAnn(p) ? `<span class="ann-badge">✏️ 주석</span>` : ""}</div>
       <input type="text" placeholder="캡션" value="${esc(p.caption)}" data-k="${kind}" data-i="${i}">
-      <button class="x" data-k="${kind}" data-i="${i}">삭제</button></div>`).join("");
+      <div class="ph-btns">${pc ? `<button class="ann-btn" data-k="${kind}" data-i="${i}">✏️ 주석</button>` : ""}
+      <button class="x" data-k="${kind}" data-i="${i}">삭제</button></div></div>`).join("");
+    const pick = (el) => (el.dataset.k === "old" ? oldPhotos.filter((p) => !p.deleted) : newPhotos)[+el.dataset.i];
+    // 주석 있는 사진은 썸네일에도 주석을 입혀서 보여줌
+    $$("#f_photos .ph-wrap").forEach((w) => {
+      const p = pick(w);
+      if (hasAnn(p)) composite(p.url, p.annotations, 480).then((r) => (w.querySelector("img").src = r.data)).catch(console.warn);
+    });
+    const edit = async (p) => {
+      const res = await openEditor({ url: p.url, annotations: p.annotations, caption: p.caption });
+      if (!res) return;
+      if (p.id) { // 이미 저장된 사진은 바로 저장
+        const { error } = await sb.from("photos").update({ annotations: res }).eq("id", p.id);
+        if (error) return fail(error);
+        toast("주석을 저장했어요");
+      } else toast("일지를 저장하면 주석도 같이 저장돼요");
+      p.annotations = res; drawPhotos();
+    };
+    $$("#f_photos .ph-wrap").forEach((w) => (w.onclick = () => {
+      const p = pick(w);
+      openViewer({ url: p.url, annotations: p.annotations, caption: p.caption, canEdit: canAnnotate(), onEdit: () => edit(p) });
+    }));
+    $$("#f_photos .ann-btn").forEach((b) => (b.onclick = () => edit(pick(b))));
     $$("#f_photos input").forEach((inp) => (inp.oninput = () => {
       const arr = inp.dataset.k === "old" ? oldPhotos.filter((p) => !p.deleted) : newPhotos;
       arr[+inp.dataset.i].caption = inp.value;
@@ -505,7 +532,7 @@ async function renderWrite(q) {
         const up = await sb.storage.from("photos").upload(path, p.blob, { contentType: "image/jpeg" });
         if (up.error) throw up.error;
         btn.textContent = `사진 올리는 중… (${++done}/${newPhotos.length})`;
-        return { entry_id: entryId, path, caption: p.caption, sort: base + i };
+        return { entry_id: entryId, path, caption: p.caption, sort: base + i, annotations: p.annotations || [] };
       });
       const [rows] = await Promise.all([Promise.all(uploads), ...jobs.map((j) => j.then((r) => { if (r.error) throw r.error; }))]);
       if (rows.length) { const { error } = await sb.from("photos").insert(rows); if (error) throw error; }
@@ -673,9 +700,13 @@ function reportText(title, rep) {
 // PPT 본문 장 생성 (16:9, 13.33 x 7.5 in)
 async function makePpt(title, rep) {
   // 라이브러리 불러오기 + 사진 주소 받기 + 사진 다운로드를 동시에
-  const paths = rep.sections.flatMap((s) => s.groups.flatMap((g) => g.photos.map((p) => p.path)));
-  const imgsP = signedUrls(paths).then((urls) =>
-    Promise.all(paths.map((p) => (urls[p] ? toDataUrl(urls[p]).then((img) => [p, img]) : null))))
+  // 주석 있는 사진은 주석을 입힌 이미지로
+  const allPhotos = rep.sections.flatMap((s) => s.groups.flatMap((g) => g.photos));
+  const imgsP = signedUrls(allPhotos.map((p) => p.path)).then((urls) =>
+    Promise.all(allPhotos.map((p) => {
+      const u = urls[p.path]; if (!u) return null;
+      return (hasAnn(p) ? composite(u, p.annotations) : toDataUrl(u)).then((img) => [p.path, img]).catch(() => null);
+    })))
     .then((list) => Object.fromEntries(list.filter(Boolean)));
   const [, imgs] = await Promise.all([loadPptLib(), imgsP]);
   const pptx = new window.PptxGenJS();
@@ -708,19 +739,26 @@ async function makePpt(title, rep) {
       slide.addText(runs, { x: X, y, w: W, h, fontFace: FONT, valign: "top", margin: 0, color: "1C2333" });
       y += h + 0.1;
 
-      // 사진: 한 줄에 4장 + 캡션
-      const PW = 2.9, PH = 1.9, GAP = 0.15, CAP = 0.28;
-      for (let k = 0; k < g.photos.length; k += 4) {
+      // 사진: 주석 있는 사진을 먼저 한 줄에 2장(크게), 나머지는 한 줄에 4장
+      const GAP = 0.15, CAP = 0.28;
+      const SIZE = { small: { per: 4, PW: 2.9, PH: 1.9, fs: 10 }, big: { per: 2, PW: 5.95, PH: 3.9, fs: 11 } };
+      const rows = [];
+      for (const p of [...g.photos.filter(hasAnn), ...g.photos.filter((x) => !hasAnn(x))]) {
+        const kind = hasAnn(p) ? "big" : "small", last = rows[rows.length - 1];
+        if (last && last.kind === kind && last.items.length < SIZE[kind].per) last.items.push(p);
+        else rows.push({ kind, items: [p] });
+      }
+      for (const row of rows) {
+        const { PW, PH, fs } = SIZE[row.kind];
         if (y + PH + CAP > BOTTOM) newSlide(heading + " (계속)");
-        const row = g.photos.slice(k, k + 4);
-        for (let c = 0; c < row.length; c++) {
-          const p = row[c]; const img = imgs[p.path]; if (!img) continue;
+        row.items.forEach((p, c) => {
+          const img = imgs[p.path]; if (!img) return;
           const { data, w, h: ih } = img;
           const sc = Math.min(PW / w, PH / ih); const dw = w * sc, dh = ih * sc;
           const px = X + c * (PW + GAP);
           slide.addImage({ data, x: px + (PW - dw) / 2, y: y + (PH - dh) / 2, w: dw, h: dh });
-          if (p.caption) slide.addText(p.caption, { x: px, y: y + PH, w: PW, h: CAP, fontFace: FONT, fontSize: 10, align: "center", color: "444444", margin: 0 });
-        }
+          if (p.caption) slide.addText(p.caption, { x: px, y: y + PH, w: PW, h: CAP, fontFace: FONT, fontSize: fs, align: "center", color: "444444", margin: 0 });
+        });
         y += PH + CAP + 0.12;
       }
     }

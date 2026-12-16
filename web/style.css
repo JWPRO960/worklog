@@ -131,3 +131,25 @@ mark { background: var(--amber-soft); color: var(--amber); border-radius: 3px; p
 .tl-photos img { flex: 1 1 0; min-width: 0; max-width: 72px; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: 6px; background: var(--off); }
 .tl-photos .more { font-size: 13px; color: var(--muted); font-weight: 700; }
 a.chip { text-decoration: none; }
+
+/* 사진 카드: 보기·주석 */
+.ph-wrap { position: relative; cursor: zoom-in; }
+.ann-badge { position: absolute; left: 6px; top: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 6px; }
+.ph-btns { display: flex; border-top: 1px solid var(--line); }
+.ph-btns button { flex: 1; border-top: 0; }
+.ann-btn { border: 0; border-right: 1px solid var(--line); background: var(--card); color: var(--blue); padding: 6px; font-size: 13px; cursor: pointer; font-weight: 700; }
+
+/* 주석 보기/편집 화면 (전체 화면) */
+.ann-modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.82); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.ann-box { background: var(--card); color: var(--text); border-radius: 14px; width: min(1400px, 100%); height: min(940px, 100%); display: flex; flex-direction: column; padding: 10px; gap: 6px; }
+.ann-box.view { width: min(1100px, 100%); }
+.ann-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ann-bar .grow { flex: 1; }
+.ann-bar .tool.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+.ann-sep { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
+.ann-sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
+.ann-sw.on { outline: 3px solid var(--blue); outline-offset: 1px; }
+.ann-hint { font-size: 13px; color: var(--muted); min-height: 18px; }
+.ann-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #000; border-radius: 10px; overflow: hidden; }
+.ann-stage canvas { display: block; }
+.ann-cap { font-size: 15px; }

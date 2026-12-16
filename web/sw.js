@@ -1,6 +1,6 @@
 // 서비스 워커: 앱 화면 캐시 + 푸시 알림 수신
-const CACHE = "worklog-v5";
-const SHELL = ["./", "index.html", "style.css", "app.js", "config.js", "manifest.webmanifest", "holidays.json", "icons/icon-192.png"];
+const CACHE = "worklog-v6";
+const SHELL = ["./", "index.html", "style.css", "app.js", "annotate.js", "config.js", "manifest.webmanifest", "holidays.json", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
