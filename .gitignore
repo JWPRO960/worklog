@@ -7,3 +7,4 @@ supabase/2_cron.sql
 # 기타
 .DS_Store
 Thumbs.db
+supabase/0_전체설정_서울.sql
