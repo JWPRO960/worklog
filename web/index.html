@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f4fd1">
+  <title>업무일지</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1 id="pageTitle">업무일지</h1>
+    <span id="streak" class="streak"></span>
+  </header>
+  <main id="view"><p class="muted center">불러오는 중…</p></main>
+  <nav class="tabs" id="tabs" hidden>
+    <a href="#/" data-tab="home">오늘</a>
+    <a href="#/list" data-tab="list">기록</a>
+    <a href="#/write" data-tab="write" class="write">＋</a>
+    <a href="#/report" data-tab="report">보고서</a>
+    <a href="#/settings" data-tab="settings">설정</a>
+  </nav>
+  <div id="toast" class="toast" hidden></div>
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js" defer></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

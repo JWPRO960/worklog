@@ -1,0 +1,9 @@
+# 비밀값 — 절대 올리지 않음
+supabase/비밀값_Supabase_Secrets용.txt
+supabase/2_cron.sql
+*.secret*
+.env*
+
+# 기타
+.DS_Store
+Thumbs.db
