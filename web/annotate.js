@@ -140,7 +140,7 @@ export async function openViewer({ url, annotations, caption, canEdit, onEdit })
 const TOOLS = [["arrow", "↗ 화살표"], ["box", "▭ 박스"], ["circle", "◯ 원"], ["text", "T 글자"], ["num", "① 번호"], ["dim", "↔ 치수선"], ["zoom", "🔍 확대원"]];
 const HINT = {
   arrow: "드래그: 시작점 → 가리킬 곳", box: "드래그해서 박스", circle: "드래그해서 원", text: "글자를 넣을 곳 클릭",
-  num: "클릭할 때마다 ①②③ 순서로", dim: "드래그: 재고 싶은 양 끝 → 치수 입력 (예: 7.8mm)",
+  num: "클릭할 때마다 ①②③ 순서로", dim: "한 번에 드래그해서 긋기 → 바로 치수 입력 (예: 7.8mm, Enter) · 수평·수직은 자동으로 곧게, Alt 누르면 자유롭게",
   zoom: "① 확대할 부분을 드래그(중심→바깥) ② 크게 보여줄 위치 클릭 · 휠로 배율 조절",
 };
 // 저장하면 새 주석 배열, 취소하면 null
@@ -181,6 +181,26 @@ export function openEditor({ url, annotations, caption }) {
     };
     const pos = (e) => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
     const M = () => Math.max(W, H);
+    // 팝업(prompt) 대신 그 자리에 입력칸을 띄움 (Enter: 확인, Esc: 비우기)
+    const askInline = (pt, placeholder) => new Promise((res) => {
+      const r = cv.getBoundingClientRect();
+      const inp = document.createElement("input");
+      inp.className = "ann-inline"; inp.placeholder = placeholder;
+      inp.style.left = r.left + pt[0] * r.width + "px"; inp.style.top = r.top + pt[1] * r.height + "px";
+      m.appendChild(inp); setTimeout(() => inp.focus(), 0);
+      let done = false;
+      const end = (v) => { if (done) return; done = true; inp.remove(); res(v); };
+      inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") end(inp.value.trim()); else if (e.key === "Escape") end(""); };
+      inp.onblur = () => end(inp.value.trim());
+    });
+    // 수평·수직에 가까우면 곧게 맞춤 (Alt 누르면 자유롭게)
+    const snap = (a, b, free) => {
+      if (free) return b;
+      const dx = (b[0] - a[0]) * W, dy = (b[1] - a[1]) * H, ang = Math.abs(Math.atan2(dy, dx) * 180 / Math.PI);
+      if (ang < 7 || ang > 173) return [b[0], a[1]];
+      if (Math.abs(ang - 90) < 7) return [a[0], b[1]];
+      return b;
+    };
     const setTool = (t) => {
       tool = t; pendingZoom = null;
       m.querySelectorAll(".tool").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
@@ -193,7 +213,11 @@ export function openEditor({ url, annotations, caption }) {
     cv.onpointerdown = (e) => {
       const p = pos(e);
       if (pendingZoom) { anns.push({ ...pendingZoom, b: p }); pendingZoom = null; m.querySelector(".ann-hint").textContent = HINT.zoom; paint(); return; }
-      if (tool === "text") { const s = prompt("넣을 글자", ""); if (s?.trim()) anns.push({ t: "text", c: color, a: p, s: s.trim() }); paint(); return; }
+      if (tool === "text") {
+        const c = color;
+        askInline(p, "글자 입력 후 Enter").then((s) => { if (s) anns.push({ t: "text", c, a: p, s }); paint(); });
+        return;
+      }
       if (tool === "num") { const n = Math.max(0, ...anns.filter((x) => x.t === "num").map((x) => x.n)) + 1; anns.push({ t: "num", c: color, a: p, n }); paint(); return; }
       drag = { a: p }; cv.setPointerCapture(e.pointerId);
     };
@@ -204,7 +228,7 @@ export function openEditor({ url, annotations, caption }) {
       if (tool === "zoom") {
         const r = Math.hypot((p[0] - drag.a[0]) * W, (p[1] - drag.a[1]) * H) / M();
         drag.shape = { t: "zoom", c: color, a: drag.a, r, b: drag.a, k: 1 }; // 끄는 동안은 원래 크기 원만
-      } else drag.shape = { t: tool, c: color, a: drag.a, b: p };
+      } else drag.shape = { t: tool, c: color, a: drag.a, b: tool === "dim" || tool === "arrow" ? snap(drag.a, p, e.altKey) : p };
       paint();
     };
     cv.onpointerup = () => {
@@ -220,8 +244,11 @@ export function openEditor({ url, annotations, caption }) {
       }
       const len = Math.hypot((s.b[0] - s.a[0]) * W, (s.b[1] - s.a[1]) * H);
       if (len < 6) return paint();
-      if (s.t === "dim") { const v = prompt("치수 (예: 7.8mm, 비워두면 선만)", ""); if (v === null) return paint(); s.s = v.trim(); }
-      anns.push(s); paint();
+      anns.push(s); paint(); // 선은 바로 그어짐
+      if (s.t === "dim") { // 이어서 가운데에 치수 입력칸
+        s.s = "";
+        askInline([(s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2], "치수 (예: 7.8mm)").then((v) => { s.s = v; paint(); });
+      }
     };
     cv.onwheel = (e) => {
       if (!pendingZoom) return;
