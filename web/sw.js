@@ -1,5 +1,5 @@
 // 서비스 워커: 앱 화면 캐시 + 푸시 알림 수신
-const CACHE = "worklog-v3";
+const CACHE = "worklog-v4";
 const SHELL = ["./", "index.html", "style.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -10,15 +10,24 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
   self.clients.claim();
 });
-// 앱 파일은 네트워크 우선, 실패하면 캐시 (항상 최신 버전 사용)
+// 앱 파일: 저장해 둔 걸 바로 보여주고 뒤에서 최신 버전을 받아둠 (다음에 열 때 반영)
+// 라이브러리(jsdelivr): 한 번 받으면 저장본 사용
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request)
-      .then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })
-      .catch(() => caches.match(e.request)),
-  );
+  if (e.request.method !== "GET") return;
+  const sameOrigin = url.origin === location.origin;
+  const isLib = url.hostname === "cdn.jsdelivr.net";
+  if (!sameOrigin && !isLib) return; // Supabase 등 데이터 요청은 건드리지 않음
+
+  e.respondWith(caches.open(CACHE).then(async (cache) => {
+    const cached = await cache.match(e.request);
+    const fresh = fetch(e.request).then((r) => { if (r.ok) cache.put(e.request, r.clone()); return r; });
+    if (cached) {
+      if (sameOrigin) e.waitUntil(fresh.catch(() => {}));
+      return cached;
+    }
+    return fresh;
+  }));
 });
 
 self.addEventListener("push", (e) => {

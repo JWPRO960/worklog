@@ -23,6 +23,11 @@ body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
   padding: 14px 16px; background: var(--header); color: #fff; border-bottom: 1px solid var(--line); }
 .top h1 { margin: 0; font-size: 19px; }
+/* 불러오는 동안 헤더 아래 움직이는 줄 */
+.top::after { content: ""; position: absolute; left: 0; bottom: -1px; height: 3px; width: 30%;
+  background: var(--blue); opacity: 0; transition: opacity .15s; }
+body.loading .top::after { opacity: 1; animation: loadbar 0.9s ease-in-out infinite; }
+@keyframes loadbar { 0% { left: -30%; } 100% { left: 100%; } }
 .streak { font-size: 14px; font-weight: 600; }
 main { max-width: 860px; margin: 0 auto; padding: 14px; }
 .tabs { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--card); border-top: 1px solid var(--line);

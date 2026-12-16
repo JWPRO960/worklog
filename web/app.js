@@ -39,7 +39,8 @@ function applyTheme() {
 darkQuery.addEventListener("change", applyTheme); // 폰 설정이 바뀌면 바로 반영
 
 /* ================= 상태 ================= */
-let sb, user, projects = [];
+let sb, user;
+var projects = [];
 let installPrompt = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; });
 
@@ -66,21 +67,29 @@ async function route() {
   const tab = { "/": "home", "/list": "list", "/write": "write", "/report": "report", "/settings": "settings" }[path] || "home";
   $$("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   window.scrollTo(0, 0);
+  const myRoute = ++routeSeq;
+  document.body.classList.add("loading"); // 상단 진행 표시줄
   try {
-    await loadProjects();
+    // 프로젝트 목록은 저장해 둔 걸 바로 쓰고, 처음 한 번만 새로 받아옴 (기다리지 않음)
+    if (!projectsFresh) { const p = loadProjects(); if (!projects.length) await p; else p.catch(console.warn); }
     if (path === "/list") return await renderList(q);
     if (path === "/write") return await renderWrite(q);
     if (path === "/report") return await renderReport();
     if (path === "/settings") return await renderSettings();
     return await renderHome();
   } catch (e) { fail(e); view.innerHTML = `<div class="card alert"><h2>불러오기 실패</h2><p>${esc(e.message)}</p></div>`; }
+  finally { if (myRoute === routeSeq) document.body.classList.remove("loading"); }
 }
+let routeSeq = 0;
 
 /* ================= 데이터 ================= */
+let projectsFresh = false;
+try { projects = JSON.parse(localStorage.getItem("projects") || "[]"); } catch { projects = []; }
 async function loadProjects() {
   const { data, error } = await sb.from("projects").select("*").order("sort").order("created_at");
   if (error) throw error;
-  projects = data;
+  projects = data; projectsFresh = true;
+  localStorage.setItem("projects", JSON.stringify(data));
 }
 const projName = (id) => projects.find((p) => p.id === id)?.name || "(삭제된 프로젝트)";
 
@@ -218,13 +227,21 @@ async function renderList(q) {
   const month = q.get("m") || today().slice(0, 7);
   const sel = q.get("d") || "";
   const pj = q.get("p") || "";
-  const meta = await loadMeta();
+  const metaP = loadMeta(); // 아래 목록 조회와 동시에 진행
   const first = parse(month + "-01");
   const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   const prevM = ymd(new Date(first.getFullYear(), first.getMonth() - 1, 1)).slice(0, 7);
   const nextM = ymd(new Date(first.getFullYear(), first.getMonth() + 1, 1)).slice(0, 7);
-  const missSet = new Set(missingDays(meta, month + "-01", today() < month + "-" + pad(days) ? today() : month + "-" + pad(days)));
   const link = (o) => { const p = new URLSearchParams({ m: month, d: sel, p: pj, ...o }); return "#/list?" + p; };
+
+  let query = sb.from("entries").select("id,title,status,starred,project_id,work_date").order("work_date", { ascending: false }).order("created_at");
+  let heading;
+  if (sel) { query = query.eq("work_date", sel); heading = `${mmdd(sel)} (${WD[parse(sel).getDay()]}) 일지`; }
+  else { query = query.gte("work_date", month + "-01").lte("work_date", month + "-" + pad(days)); heading = `${month.replace("-", "년 ")}월 일지`; }
+  if (pj) query = query.eq("project_id", pj);
+  const [meta, { data, error }] = await Promise.all([metaP, query]);
+  if (error) throw error;
+  const missSet = new Set(missingDays(meta, month + "-01", today() < month + "-" + pad(days) ? today() : month + "-" + pad(days)));
 
   const wkCls = (w) => (w === 0 ? "sun" : w === 6 ? "sat" : ""); // 일요일 빨강, 토요일 파랑
   let cal = WD.map((w, i) => `<div class="h ${wkCls(i)}">${w}</div>`).join("");
@@ -234,14 +251,6 @@ async function renderList(q) {
     const cls = (meta.counts.has(d) ? "has" : meta.offs.has(d) ? "off" : missSet.has(d) ? "miss" : "") + " " + wkCls(parse(d).getDay());
     cal += `<a class="d ${cls} ${d === sel ? "sel" : ""}" href="${link({ d })}">${i}${meta.counts.get(d) > 1 ? `<sup>${meta.counts.get(d)}</sup>` : ""}</a>`;
   }
-
-  let query = sb.from("entries").select("id,title,status,starred,project_id,work_date").order("work_date", { ascending: false }).order("created_at");
-  let heading;
-  if (sel) { query = query.eq("work_date", sel); heading = `${mmdd(sel)} (${WD[parse(sel).getDay()]}) 일지`; }
-  else { query = query.gte("work_date", month + "-01").lte("work_date", month + "-" + pad(days)); heading = `${month.replace("-", "년 ")}월 일지`; }
-  if (pj) query = query.eq("project_id", pj);
-  const { data, error } = await query;
-  if (error) throw error;
 
   view.innerHTML = `<div class="card">
       <div class="row between"><a class="btn small" href="${link({ m: prevM, d: "" })}">◀</a>
@@ -370,23 +379,28 @@ async function renderWrite(q) {
       if (id) { const { error } = await sb.from("entries").update(rec).eq("id", id); if (error) throw error; }
       else { const { data, error } = await sb.from("entries").insert(rec).select("id").single(); if (error) throw error; entryId = data.id; }
 
-      for (const p of oldPhotos) {
-        if (p.deleted) {
-          await sb.storage.from("photos").remove([p.path]);
-          await sb.from("photos").delete().eq("id", p.id);
-        } else if (p.caption !== p.origCaption) {
-          await sb.from("photos").update({ caption: p.caption }).eq("id", p.id);
-        }
+      // 기존 사진 삭제/캡션 수정 + 새 사진 업로드를 모두 동시에 진행
+      const jobs = [];
+      const gone = oldPhotos.filter((p) => p.deleted);
+      if (gone.length) {
+        jobs.push(sb.storage.from("photos").remove(gone.map((p) => p.path)));
+        jobs.push(sb.from("photos").delete().in("id", gone.map((p) => p.id)));
       }
-      let sort = oldPhotos.filter((p) => !p.deleted).length;
-      for (const p of newPhotos) {
-        btn.textContent = `사진 올리는 중… (${sort + 1})`;
+      oldPhotos.filter((p) => !p.deleted && p.caption !== p.origCaption)
+        .forEach((p) => jobs.push(sb.from("photos").update({ caption: p.caption }).eq("id", p.id)));
+
+      const base = oldPhotos.filter((p) => !p.deleted).length;
+      let done = 0;
+      if (newPhotos.length) btn.textContent = `사진 올리는 중… (0/${newPhotos.length})`;
+      const uploads = newPhotos.map(async (p, i) => {
         const path = `${user.id}/${entryId}/${crypto.randomUUID()}.jpg`;
         const up = await sb.storage.from("photos").upload(path, p.blob, { contentType: "image/jpeg" });
         if (up.error) throw up.error;
-        const { error } = await sb.from("photos").insert({ entry_id: entryId, path, caption: p.caption, sort: sort++ });
-        if (error) throw error;
-      }
+        btn.textContent = `사진 올리는 중… (${++done}/${newPhotos.length})`;
+        return { entry_id: entryId, path, caption: p.caption, sort: base + i };
+      });
+      const [rows] = await Promise.all([Promise.all(uploads), ...jobs.map((j) => j.then((r) => { if (r.error) throw r.error; }))]);
+      if (rows.length) { const { error } = await sb.from("photos").insert(rows); if (error) throw error; }
       toast("저장했어요 ✅");
       location.hash = "#/";
     } catch (err) { fail(err); btn.disabled = false; btn.textContent = "저장"; }
@@ -459,8 +473,13 @@ async function renderReport() {
     if (!sel.size) return toast("프로젝트를 하나 이상 고르세요");
     const out = $("#r_out"); out.innerHTML = `<p class="muted center">만드는 중…</p>`;
     try {
+      // 일지+사진 조회와 빈 날 확인을 한 번에 (요청 1회 시간)
+      let qy = sb.from("entries").select("*, photos(*)").gte("work_date", from).lte("work_date", to).in("project_id", [...sel])
+        .order("work_date").order("created_at");
+      if ($("#r_star").checked) qy = qy.eq("starred", true);
+      const [meta, { data: entries, error }] = await Promise.all([loadMeta(), qy]);
+      if (error) throw error;
       // 잠금: 비어 있는 평일이 있으면 보고서 불가
-      const meta = await loadMeta();
       const end = to < today() ? to : today();
       const miss = missingDays(meta, from, end);
       if (miss.length) {
@@ -471,13 +490,8 @@ async function renderReport() {
         bindDayOff(() => $("#r_go").click());
         return;
       }
-      let qy = sb.from("entries").select("*").gte("work_date", from).lte("work_date", to).in("project_id", [...sel])
-        .order("work_date").order("created_at");
-      if ($("#r_star").checked) qy = qy.eq("starred", true);
-      const { data: entries, error } = await qy;
-      if (error) throw error;
       if (!entries.length) { out.innerHTML = `<div class="card"><p class="muted">이 기간에 해당하는 일지가 없어요.</p></div>`; return; }
-      const { data: photos } = await sb.from("photos").select("*").in("entry_id", entries.map((e) => e.id)).order("sort");
+      const photos = entries.flatMap((e) => e.photos || []).sort((a, b) => a.sort - b.sort);
 
       const rep = buildReport(entries, photos || []);
       const autoTitle = `${mmdd(from)}~${mmdd(to)} ${rep.sections.length === 1 ? rep.sections[0].name : "업무 보고"}`;
@@ -550,11 +564,15 @@ function reportText(title, rep) {
 
 // PPT 본문 장 생성 (16:9, 13.33 x 7.5 in)
 async function makePpt(title, rep) {
-  if (!window.PptxGenJS) throw new Error("PPT 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인하세요.");
+  // 라이브러리 불러오기 + 사진 주소 받기 + 사진 다운로드를 동시에
+  const paths = rep.sections.flatMap((s) => s.groups.flatMap((g) => g.photos.map((p) => p.path)));
+  const imgsP = signedUrls(paths).then((urls) =>
+    Promise.all(paths.map((p) => (urls[p] ? toDataUrl(urls[p]).then((img) => [p, img]) : null))))
+    .then((list) => Object.fromEntries(list.filter(Boolean)));
+  const [, imgs] = await Promise.all([loadPptLib(), imgsP]);
   const pptx = new window.PptxGenJS();
   pptx.layout = "LAYOUT_WIDE"; pptx.title = title;
   const FONT = "맑은 고딕", X = 0.6, W = 12.1, BOTTOM = 7.05;
-  const urls = await signedUrls(rep.sections.flatMap((s) => s.groups.flatMap((g) => g.photos.map((p) => p.path))));
 
   let slide, y;
   const newSlide = (heading) => {
@@ -588,8 +606,8 @@ async function makePpt(title, rep) {
         if (y + PH + CAP > BOTTOM) newSlide(heading + " (계속)");
         const row = g.photos.slice(k, k + 4);
         for (let c = 0; c < row.length; c++) {
-          const p = row[c]; const url = urls[p.path]; if (!url) continue;
-          const { data, w, h: ih } = await toDataUrl(url);
+          const p = row[c]; const img = imgs[p.path]; if (!img) continue;
+          const { data, w, h: ih } = img;
           const sc = Math.min(PW / w, PH / ih); const dw = w * sc, dh = ih * sc;
           const px = X + c * (PW + GAP);
           slide.addImage({ data, x: px + (PW - dw) / 2, y: y + (PH - dh) / 2, w: dw, h: dh });
@@ -606,6 +624,18 @@ async function makePpt(title, rep) {
   }
   const safe = title.replace(/[\\/:*?"<>|]/g, "_");
   await pptx.writeFile({ fileName: `${safe}.pptx` });
+}
+// PPT 라이브러리는 PPT 버튼을 처음 누를 때만 불러옴 (앱 시작을 가볍게)
+let pptLibP = null;
+function loadPptLib() {
+  if (window.PptxGenJS) return Promise.resolve();
+  return (pptLibP ??= new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
+    s.onload = res;
+    s.onerror = () => { pptLibP = null; rej(new Error("PPT 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인하세요.")); };
+    document.head.appendChild(s);
+  }));
 }
 async function toDataUrl(url) {
   const blob = await (await fetch(url)).blob();
@@ -699,7 +729,7 @@ async function renderSettings() {
   }));
   if ($("#s_install")) $("#s_install").onclick = async () => { installPrompt.prompt(); installPrompt = null; };
   $("#s_backup").onclick = backup;
-  $("#s_logout").onclick = () => sb.auth.signOut();
+  $("#s_logout").onclick = () => { localStorage.removeItem("projects"); projects = []; projectsFresh = false; sb.auth.signOut(); };
 }
 
 async function enablePush() {
