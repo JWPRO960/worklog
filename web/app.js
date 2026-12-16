@@ -12,6 +12,17 @@ const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Da
 const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
 const mmdd = (s) => `${s.slice(5, 7)}.${s.slice(8, 10)}`;
 const isWeekday = (s) => { const w = parse(s).getDay(); return w > 0 && w < 6; };
+// 공휴일 (holidays.json: 우주항공청 월력요항 기준, 대체공휴일 포함)
+let holidays = new Map();
+try { holidays = new Map(Object.entries(JSON.parse(localStorage.getItem("holidays") || "{}"))); } catch {}
+async function loadHolidays() {
+  try {
+    const j = await (await fetch("holidays.json")).json();
+    holidays = new Map(Object.entries(j.holidays));
+    localStorage.setItem("holidays", JSON.stringify(j.holidays));
+  } catch (e) { console.warn("공휴일 정보를 불러오지 못했어요", e); }
+}
+const isWorkday = (s) => isWeekday(s) && !holidays.has(s); // 평일이면서 공휴일이 아닌 날
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
 const STATUSES = ["진행중", "완료", "보류", "대기"];
 const today = () => ymd(new Date());
@@ -49,6 +60,8 @@ async function init() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(console.warn);
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return renderSetupNeeded();
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const holP = loadHolidays();
+  if (!holidays.size) await holP; // 저장본이 없을 때(처음)만 기다림
   const { data } = await sb.auth.getSession();
   user = data.session?.user || null;
   sb.auth.onAuthStateChange((_e, s) => {
@@ -64,7 +77,7 @@ async function route() {
   const q = new URLSearchParams(qs || "");
   if (!user) { $("#tabs").hidden = true; return renderLogin(); }
   $("#tabs").hidden = false;
-  const tab = { "/": "home", "/list": "list", "/write": "write", "/report": "report", "/settings": "settings" }[path] || "home";
+  const tab = { "/": "home", "/list": "list", "/search": "list", "/project": "list", "/write": "write", "/report": "report", "/settings": "settings" }[path] || "home";
   $$("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
   window.scrollTo(0, 0);
   const myRoute = ++routeSeq;
@@ -73,6 +86,8 @@ async function route() {
     // 프로젝트 목록은 저장해 둔 걸 바로 쓰고, 처음 한 번만 새로 받아옴 (기다리지 않음)
     if (!projectsFresh) { const p = loadProjects(); if (!projects.length) await p; else p.catch(console.warn); }
     if (path === "/list") return await renderList(q);
+    if (path === "/search") return await renderSearch(q);
+    if (path === "/project") return await renderProject(q);
     if (path === "/write") return await renderWrite(q);
     if (path === "/report") return await renderReport();
     if (path === "/settings") return await renderSettings();
@@ -112,7 +127,7 @@ function missingDays(meta, from, to) {
   const out = [];
   let d = from < meta.start ? meta.start : from;
   while (d <= to) {
-    if (isWeekday(d) && !meta.counts.has(d) && !meta.offs.has(d)) out.push(d);
+    if (isWorkday(d) && !meta.counts.has(d) && !meta.offs.has(d)) out.push(d);
     d = addDays(d, 1);
   }
   return out;
@@ -121,7 +136,7 @@ function streakOf(meta) {
   let d = today(), n = 0;
   if (!meta.counts.has(d)) d = addDays(d, -1); // 오늘 아직이면 어제부터
   for (let i = 0; i < 800; i++, d = addDays(d, -1)) {
-    if (!isWeekday(d)) continue;
+    if (!isWorkday(d)) continue;
     if (meta.counts.has(d)) n++;
     else if (meta.offs.has(d)) continue;
     else break;
@@ -179,7 +194,7 @@ async function renderHome() {
   const streak = streakOf(meta);
   $("#streak").textContent = streak ? `🔥 ${streak}일 연속` : "";
   const missing = missingDays(meta, "2000-01-01", addDays(t, -1));
-  const todayOff = meta.offs.get(t);
+  const todayOff = meta.offs.get(t) || holidays.get(t) || (!isWeekday(t) ? "주말" : "");
 
   let html = "";
   if (!projects.length) {
@@ -199,7 +214,7 @@ async function renderHome() {
       ${todayOff ? `<span class="tag hold">${esc(todayOff)}</span>` : ""}</div>
     ${todayRes.data.length ? todayRes.data.map(entryRow).join("") : `<p class="muted">아직 작성한 일지가 없어요.</p>`}
     <a class="btn primary block" style="margin-top:10px" href="#/write">＋ 일지 쓰기</a>
-    ${!todayRes.data.length && !todayOff && isWeekday(t) ? `<button class="btn block" style="margin-top:8px" data-off="${t}">오늘은 휴무 (연차/출장 등)</button>` : ""}</div>`;
+    ${!todayRes.data.length && !todayOff && isWorkday(t) ? `<button class="btn block" style="margin-top:8px" data-off="${t}">오늘은 휴무 (연차/출장 등)</button>` : ""}</div>`;
   if (nextRes.data?.length) {
     html += `<div class="card"><h2>최근 '다음 할 일'</h2>${nextRes.data.map((r) =>
       `<a class="entry" href="#/write?id=${r.id}"><span class="tag">${esc(projName(r.project_id))}</span>
@@ -243,20 +258,27 @@ async function renderList(q) {
   if (error) throw error;
   const missSet = new Set(missingDays(meta, month + "-01", today() < month + "-" + pad(days) ? today() : month + "-" + pad(days)));
 
-  const wkCls = (w) => (w === 0 ? "sun" : w === 6 ? "sat" : ""); // 일요일 빨강, 토요일 파랑
-  let cal = WD.map((w, i) => `<div class="h ${wkCls(i)}">${w}</div>`).join("");
+  // 일요일·공휴일 빨강, 토요일 파랑 (회색 칸)
+  const dayCls = (d) => { const w = parse(d).getDay(); return holidays.has(d) || w === 0 ? "sun" : w === 6 ? "sat" : ""; };
+  let cal = WD.map((w, i) => `<div class="h ${i === 0 ? "sun" : i === 6 ? "sat" : ""}">${w}</div>`).join("");
   for (let i = 0; i < first.getDay(); i++) cal += `<div class="d blank"></div>`;
+  const monthHol = [];
   for (let i = 1; i <= days; i++) {
     const d = `${month}-${pad(i)}`;
-    const cls = (meta.counts.has(d) ? "has" : meta.offs.has(d) ? "off" : missSet.has(d) ? "miss" : "") + " " + wkCls(parse(d).getDay());
-    cal += `<a class="d ${cls} ${d === sel ? "sel" : ""}" href="${link({ d })}">${i}${meta.counts.get(d) > 1 ? `<sup>${meta.counts.get(d)}</sup>` : ""}</a>`;
+    if (holidays.has(d)) monthHol.push(d);
+    const cls = (meta.counts.has(d) ? "has" : meta.offs.has(d) ? "off" : missSet.has(d) ? "miss" : "") + " " + dayCls(d);
+    cal += `<a class="d ${cls} ${d === sel ? "sel" : ""}" href="${link({ d })}" ${holidays.has(d) ? `title="${esc(holidays.get(d))}"` : ""}>${i}${meta.counts.get(d) > 1 ? `<sup>${meta.counts.get(d)}</sup>` : ""}</a>`;
   }
 
-  view.innerHTML = `<div class="card">
+  view.innerHTML = `<form class="search" id="srch"><input type="search" id="srch_q" placeholder="🔍 일지 검색 (예: Crack, W/B 조건)" enterkeyhint="search"></form>
+    <div class="card">
       <div class="row between"><a class="btn small" href="${link({ m: prevM, d: "" })}">◀</a>
         <b>${month.replace("-", "년 ")}월</b><a class="btn small" href="${link({ m: nextM, d: "" })}">▶</a></div>
       <div class="cal" style="margin-top:10px">${cal}</div>
-      <p class="muted">파랑: 작성 · 빨강: 비어 있음 · 회색: 휴무</p></div>
+      ${monthHol.length ? `<p class="hol-list">${monthHol.map((d) => `<span>${mmdd(d)} ${esc(holidays.get(d))}</span>`).join("")}</p>` : ""}
+      <p class="muted">파랑: 작성 · 빨강: 비어 있음 · 회색: 휴무/주말/공휴일</p></div>
+    <div class="card"><h2>📈 프로젝트 타임라인</h2>
+      <div class="chips">${projects.filter((p) => !p.archived).map((p) => `<a class="chip" href="#/project?id=${p.id}">${esc(p.name)}</a>`).join("") || `<span class="muted">프로젝트가 없어요.</span>`}</div></div>
     <div class="card"><div class="row between"><h2>${heading}</h2>${sel ? `<a class="btn small" href="${link({ d: "" })}">월 전체</a>` : ""}</div>
       <select id="pj"><option value="">전체 프로젝트</option>${projects.map((p) => `<option value="${p.id}" ${p.id === pj ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
       ${data.length ? data.map(entryRow).join("") : `<p class="muted">일지가 없어요.</p>`}
@@ -264,11 +286,97 @@ async function renderList(q) {
         ${missSet.has(sel) ? `<button class="btn block" style="margin-top:8px" data-off="${sel}">휴무 처리</button>` : ""}
         ${meta.offs.has(sel) ? `<button class="btn danger block" style="margin-top:8px" id="unoff">휴무 취소 (${esc(meta.offs.get(sel))})</button>` : ""}` : ""}</div>`;
   $("#pj").onchange = (e) => (location.hash = link({ p: e.target.value }));
+  $("#srch").onsubmit = (e) => { e.preventDefault(); const v = $("#srch_q").value.trim(); if (v) location.hash = "#/search?q=" + encodeURIComponent(v); };
   bindDayOff(() => renderList(q));
   if ($("#unoff")) $("#unoff").onclick = async () => {
     const { error } = await sb.from("day_off").delete().eq("off_date", sel);
     if (error) return fail(error); toast("휴무를 취소했어요"); renderList(q);
   };
+}
+
+/* ================= 검색 ================= */
+const SEARCH_FIELDS = ["title", "did", "progress", "result", "issue", "next_todo"];
+const FIELD_LABEL = { title: "제목", did: "한 일", progress: "진행", result: "결과", issue: "특이사항", next_todo: "다음 할 일" };
+// 검색어 앞뒤 일부만 잘라 보여주고 검색어는 형광펜 표시
+function snippet(text, term, width = 40) {
+  const s = String(text || ""); const i = s.toLowerCase().indexOf(term.toLowerCase());
+  if (i < 0) return esc(s.slice(0, width * 2));
+  const a = Math.max(0, i - width), b = Math.min(s.length, i + term.length + width);
+  return (a > 0 ? "…" : "") + esc(s.slice(a, i)) + `<mark>${esc(s.slice(i, i + term.length))}</mark>` + esc(s.slice(i + term.length, b)) + (b < s.length ? "…" : "");
+}
+async function renderSearch(q) {
+  $("#pageTitle").textContent = "검색";
+  const term = (q.get("q") || "").trim();
+  const safe = term.replace(/[,()"\\%*]/g, " ").replace(/\s+/g, " ").trim(); // 검색 문법을 깨는 문자 제거
+  view.innerHTML = `<form class="search" id="srch"><input type="search" id="srch_q" value="${esc(term)}" placeholder="🔍 일지 검색" enterkeyhint="search"></form><div id="s_out"></div>`;
+  $("#srch").onsubmit = (e) => { e.preventDefault(); const v = $("#srch_q").value.trim(); if (v) location.hash = "#/search?q=" + encodeURIComponent(v); };
+  if (!safe) { $("#srch_q").focus(); return; }
+
+  const conds = SEARCH_FIELDS.map((f) => `${f}.ilike."%${safe}%"`);
+  const projHit = projects.filter((p) => p.name.toLowerCase().includes(safe.toLowerCase())).map((p) => p.id);
+  if (projHit.length) conds.push(`project_id.in.(${projHit.join(",")})`); // 프로젝트 이름으로도 찾기
+  const { data, error } = await sb.from("entries").select("id,title,status,starred,project_id,work_date," + SEARCH_FIELDS.join(","))
+    .or(conds.join(",")).order("work_date", { ascending: false }).limit(100);
+  if (error) throw error;
+
+  $("#s_out").innerHTML = `<div class="card"><h2>'${esc(term)}' 검색 결과 ${data.length}건${data.length === 100 ? " (최근 100건)" : ""}</h2>
+    ${data.map((r) => {
+      const f = SEARCH_FIELDS.find((k) => String(r[k] || "").toLowerCase().includes(safe.toLowerCase()));
+      return `<a class="entry" href="#/write?id=${r.id}">
+        <div><span class="tag">${esc(projName(r.project_id))}</span>${statusTag(r.status)}${r.starred ? '<span class="star">★</span>' : ""}
+          <span class="muted">${mmdd(r.work_date)} (${WD[parse(r.work_date).getDay()]})</span></div>
+        <div class="t">${f === "title" ? snippet(r.title, safe, 60) : esc(r.title)}</div>
+        ${f && f !== "title" ? `<div class="snip"><b>${FIELD_LABEL[f]}</b> ${snippet(r[f], safe)}</div>` : ""}</a>`;
+    }).join("") || `<p class="muted">찾는 내용이 없어요.</p>`}</div>`;
+}
+
+/* ================= 프로젝트 타임라인 ================= */
+async function renderProject(q) {
+  const id = q.get("id");
+  const asc = q.get("asc") === "1";
+  const p = projects.find((x) => x.id === id);
+  $("#pageTitle").textContent = p ? p.name : "프로젝트";
+  const { data, error } = await sb.from("entries").select("*, photos(path,caption,sort)").eq("project_id", id)
+    .order("work_date", { ascending: asc }).order("created_at", { ascending: asc }).limit(300);
+  if (error) throw error;
+  data.forEach((e) => e.photos.sort((a, b) => a.sort - b.sort));
+  const urls = await signedUrls(data.flatMap((e) => e.photos.slice(0, 4).map((ph) => ph.path)));
+
+  const dates = data.map((e) => e.work_date).sort();
+  const photoCount = data.reduce((n, e) => n + e.photos.length, 0);
+  const latest = asc ? data[data.length - 1] : data[0];
+  const openIssues = data.filter((e) => e.issue && e.status !== "완료").length;
+
+  let html = `<div class="card"><div class="row between"><h2>📈 ${esc(p?.name || "")}</h2>
+      <a class="btn small" href="#/project?id=${id}&asc=${asc ? 0 : 1}">${asc ? "최근 순" : "오래된 순"}</a></div>
+    ${data.length ? `<div class="stats">
+      <div><b>${dateRange(dates)}</b><span>기간</span></div>
+      <div><b>${new Set(dates).size}일</b><span>작성일</span></div>
+      <div><b>${data.length}건</b><span>일지</span></div>
+      <div><b>${photoCount}장</b><span>사진</span></div></div>
+      <p class="muted">최근 상태: ${statusTag(latest.status)} ${esc(latest.title)}${openIssues ? ` · <span style="color:var(--red)">완료 안 된 특이사항 ${openIssues}건</span>` : ""}</p>`
+      : `<p class="muted">아직 이 프로젝트의 일지가 없어요.</p>`}</div>`;
+
+  let curMonth = "";
+  html += `<div class="card timeline">`;
+  for (const e of data) {
+    const m = e.work_date.slice(0, 7);
+    if (m !== curMonth) { curMonth = m; html += `<div class="tl-month">${m.replace("-", "년 ")}월</div>`; }
+    const did = lines(e.did);
+    html += `<a class="tl-item" href="#/write?id=${e.id}">
+      <div class="tl-date">${mmdd(e.work_date)}<span>${WD[parse(e.work_date).getDay()]}</span></div>
+      <div class="tl-body">
+        <div class="t">${esc(e.title)} ${statusTag(e.status)}${e.starred ? '<span class="star">★</span>' : ""}</div>
+        ${did.slice(0, 3).map((l) => `<div class="tl-line">- ${esc(l)}</div>`).join("")}${did.length > 3 ? `<div class="muted">외 ${did.length - 3}줄</div>` : ""}
+        ${lines(e.result).map((l) => `<div class="tl-line"><b>▶ 결과</b> ${esc(l)}</div>`).join("")}
+        ${lines(e.issue).map((l) => `<div class="tl-line" style="color:var(--red)">※ ${esc(l)}</div>`).join("")}
+        ${e.photos.length ? `<div class="tl-photos">${e.photos.slice(0, 4).map((ph) => `<img loading="lazy" src="${urls[ph.path] || ""}" alt="${esc(ph.caption)}">`).join("")}
+          ${e.photos.length > 4 ? `<span class="more">+${e.photos.length - 4}</span>` : ""}</div>` : ""}
+      </div></a>`;
+  }
+  html += `</div>`;
+  if (!data.length) html = html.replace(`<div class="card timeline"></div>`, "");
+  view.innerHTML = html;
 }
 
 /* ================= 작성 / 수정 ================= */
