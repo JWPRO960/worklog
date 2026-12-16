@@ -226,11 +226,12 @@ async function renderList(q) {
   const missSet = new Set(missingDays(meta, month + "-01", today() < month + "-" + pad(days) ? today() : month + "-" + pad(days)));
   const link = (o) => { const p = new URLSearchParams({ m: month, d: sel, p: pj, ...o }); return "#/list?" + p; };
 
-  let cal = WD.map((w) => `<div class="h">${w}</div>`).join("");
+  const wkCls = (w) => (w === 0 ? "sun" : w === 6 ? "sat" : ""); // 일요일 빨강, 토요일 파랑
+  let cal = WD.map((w, i) => `<div class="h ${wkCls(i)}">${w}</div>`).join("");
   for (let i = 0; i < first.getDay(); i++) cal += `<div class="d blank"></div>`;
   for (let i = 1; i <= days; i++) {
     const d = `${month}-${pad(i)}`;
-    const cls = meta.counts.has(d) ? "has" : meta.offs.has(d) ? "off" : missSet.has(d) ? "miss" : "";
+    const cls = (meta.counts.has(d) ? "has" : meta.offs.has(d) ? "off" : missSet.has(d) ? "miss" : "") + " " + wkCls(parse(d).getDay());
     cal += `<a class="d ${cls} ${d === sel ? "sel" : ""}" href="${link({ d })}">${i}${meta.counts.get(d) > 1 ? `<sup>${meta.counts.get(d)}</sup>` : ""}</a>`;
   }
 

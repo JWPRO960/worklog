@@ -71,6 +71,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--blue); bord
 .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; font-size: 13px; }
 .cal .h { color: var(--muted); font-weight: 700; padding: 4px 0; }
 .cal .d { color: inherit; text-decoration: none; padding: 8px 0; border-radius: 8px; background: var(--card); border: 1px solid var(--line); cursor: pointer; }
+.cal .d.sat, .cal .d.sun { background: var(--off); }
+.cal .sat { color: var(--blue); }
+.cal .sun { color: var(--red); }
 .cal .d.has { background: var(--blue); color: #fff; border-color: var(--blue); }
 .cal .d.miss { background: var(--red-soft); color: var(--red); border-color: var(--red-line); }
 .cal .d.off { background: var(--off); color: var(--muted); }
