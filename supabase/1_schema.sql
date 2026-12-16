@@ -86,6 +86,10 @@ grant usage on schema public to authenticated;
 grant select, insert, update, delete on
   public.projects, public.entries, public.photos, public.day_off, public.push_subs
   to authenticated;
+grant usage on schema public to service_role;
+grant select, insert, update, delete on
+  public.projects, public.entries, public.photos, public.day_off, public.push_subs
+  to service_role;
 
 -- ---------- 사진 저장소 (비공개) ----------
 insert into storage.buckets (id, name, public)
