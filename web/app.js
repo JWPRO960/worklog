@@ -1,8 +1,8 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY } from "./config.js";
-import { openEditor, openViewer, composite, hasAnn } from "./annotate.js";
+import { openEditor, openViewer, composite, hasAnn, confirmDialog } from "./annotate.js";
 // 주석 그리기는 PC(마우스·넓은 화면)에서만
-const canAnnotate = () => matchMedia("(pointer: fine)").matches && innerWidth >= 900;
+const canAnnotate = () => true; // 폰·PC 모두 주석 가능
 
 /* ================= 공통 도구 ================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -298,8 +298,8 @@ async function renderList(q) {
 }
 
 /* ================= 검색 ================= */
-const SEARCH_FIELDS = ["title", "did", "progress", "result", "issue", "next_todo"];
-const FIELD_LABEL = { title: "제목", did: "한 일", progress: "진행", result: "결과", issue: "특이사항", next_todo: "다음 할 일" };
+const SEARCH_FIELDS = ["title", "did", "progress", "result", "detail", "issue", "next_todo"];
+const FIELD_LABEL = { title: "제목", did: "한 일", progress: "진행", result: "결과", detail: "내용", issue: "특이사항", next_todo: "다음 할 일" };
 // 검색어 앞뒤 일부만 잘라 보여주고 검색어는 형광펜 표시
 function snippet(text, term, width = 40) {
   const s = String(text || ""); const i = s.toLowerCase().indexOf(term.toLowerCase());
@@ -372,6 +372,7 @@ async function renderProject(q) {
         <div class="t">${esc(e.title)} ${statusTag(e.status)}${e.starred ? '<span class="star">★</span>' : ""}</div>
         ${did.slice(0, 3).map((l) => `<div class="tl-line">- ${esc(l)}</div>`).join("")}${did.length > 3 ? `<div class="muted">외 ${did.length - 3}줄</div>` : ""}
         ${lines(e.result).map((l) => `<div class="tl-line"><b>▶ 결과</b> ${esc(l)}</div>`).join("")}
+        ${lines(e.detail).map((l) => `<div class="tl-line muted">&nbsp;&nbsp;· ${esc(l)}</div>`).join("")}
         ${lines(e.issue).map((l) => `<div class="tl-line" style="color:var(--red)">※ ${esc(l)}</div>`).join("")}
         ${e.photos.length ? `<div class="tl-photos">${e.photos.slice(0, 4).map((ph) => `<img loading="lazy" src="${urls[ph.path] || ""}" alt="${esc(ph.caption)}">`).join("")}
           ${e.photos.length > 4 ? `<span class="more">+${e.photos.length - 4}</span>` : ""}</div>` : ""}
@@ -390,7 +391,7 @@ async function renderWrite(q) {
   if (!projects.length) { location.hash = "#/settings"; toast("먼저 프로젝트를 등록하세요"); return; }
 
   let e = { work_date: q.get("date") || today(), project_id: active[0]?.id || "", title: "", did: "", status: "진행중",
-    progress: "", result: "", issue: "", next_todo: "", starred: false };
+    progress: "", result: "", detail: "", issue: "", next_todo: "", starred: false };
   let oldPhotos = [];
   if (id) {
     const [er, pr] = await Promise.all([
@@ -419,6 +420,8 @@ async function renderWrite(q) {
     <div class="chips" id="f_status">${STATUSES.map((s) => `<button type="button" class="chip ${s === e.status ? "on" : ""}" data-s="${s}">${s}</button>`).join("")}</div>
     <input id="f_progress" type="text" style="margin-top:8px" value="${esc(e.progress)}" placeholder="예: 협력사 회신 대기 중, 70%">
     <label>결과</label><textarea id="f_result" placeholder="예: 사상 양품 18ea / 불량 2ea">${esc(e.result)}</textarea>
+    <label>내용 <span class="muted">(결과의 자세한 내용·수치, 보고서에서 결과 아래에 들어가요)</span></label>
+    <textarea id="f_detail" placeholder="예: 불량 2ea 모두 Gate 부 burr 0.2mm 이상&#10;측정: 평균 7.82mm (n=20)">${esc(e.detail || "")}</textarea>
     <label>특이사항</label><textarea id="f_issue" placeholder="예: MIM 원자재 Crack 발견 → 협력사 확인 요청">${esc(e.issue)}</textarea>
     <label>다음 할 일</label><input id="f_next" type="text" value="${esc(e.next_todo)}" placeholder="예: 신뢰성 시험 의뢰">
     <label class="check"><input id="f_star" type="checkbox" ${e.starred ? "checked" : ""}> ★ 월간/연간 보고에 꼭 넣기</label>
@@ -427,7 +430,7 @@ async function renderWrite(q) {
       <label class="btn small" style="margin:0;color:var(--text)">📷 추가<input id="f_files" type="file" accept="image/*" multiple hidden></label></div>
     <div class="photos" id="f_photos"></div><p class="muted">사진은 자동으로 줄여서 올라가요. 캡션은 보고서에서 사진 아래에 표시돼요.</p></div>
   <button class="btn primary block" id="save">저장</button>
-  ${id ? `<button class="btn danger block" style="margin-top:10px" id="del">이 일지 삭제</button>` : ""}`;
+  ${id ? `<div class="del-zone"><button class="link-danger" id="del">🗑 이 일지 삭제</button></div>` : ""}`;
 
   let status = e.status;
   $$("#f_status .chip").forEach((c) => (c.onclick = () => {
@@ -495,7 +498,7 @@ async function renderWrite(q) {
       if (!ev.target.value) return;
       const { data } = await sb.from("entries").select("*").eq("id", ev.target.value).single();
       $("#f_title").value = data.title; $("#f_did").value = data.did; $("#f_progress").value = data.progress;
-      $("#f_result").value = data.result; $("#f_issue").value = data.issue; $("#f_next").value = data.next_todo;
+      $("#f_result").value = data.result; $("#f_detail").value = data.detail || ""; $("#f_issue").value = data.issue; $("#f_next").value = data.next_todo;
       toast("내용을 불러왔어요. 날짜·사진은 새로 넣으세요.");
     };
   }
@@ -503,7 +506,7 @@ async function renderWrite(q) {
   $("#save").onclick = async () => {
     const rec = {
       work_date: $("#f_date").value, project_id: $("#f_proj").value, title: $("#f_title").value.trim(),
-      did: $("#f_did").value.trim(), status, progress: $("#f_progress").value.trim(), result: $("#f_result").value.trim(),
+      did: $("#f_did").value.trim(), status, progress: $("#f_progress").value.trim(), result: $("#f_result").value.trim(), detail: $("#f_detail").value.trim(),
       issue: $("#f_issue").value.trim(), next_todo: $("#f_next").value.trim(), starred: $("#f_star").checked,
       updated_at: new Date().toISOString(),
     };
@@ -542,7 +545,10 @@ async function renderWrite(q) {
   };
 
   if ($("#del")) $("#del").onclick = async () => {
-    if (!confirm("이 일지와 사진을 삭제할까요? 되돌릴 수 없어요.")) return;
+    const n = oldPhotos.length;
+    const ok = await confirmDialog({ title: "정말 삭제할까요?", danger: true, ok: "삭제", cancel: "취소",
+      message: `「${e.title}」 일지${n ? `와 사진 ${n}장` : ""}이 지워져요. 되돌릴 수 없어요.` });
+    if (!ok) return;
     try {
       const paths = oldPhotos.map((p) => p.path);
       if (paths.length) await sb.storage.from("photos").remove(paths);
@@ -661,11 +667,11 @@ function buildReport(entries, photos) {
     if (!byProj.has(e.project_id)) byProj.set(e.project_id, new Map());
     const groups = byProj.get(e.project_id);
     const key = e.title.trim();
-    if (!groups.has(key)) groups.set(key, { title: key, dates: [], status: e.status, did: [], progress: [], result: [], issue: [], photos: [] });
+    if (!groups.has(key)) groups.set(key, { title: key, dates: [], status: e.status, did: [], progress: [], result: [], detail: [], issue: [], photos: [] });
     const g = groups.get(key);
     g.dates.push(e.work_date); g.status = e.status;
     g.did.push(...lines(e.did)); if (e.progress) g.progress.push(e.progress);
-    g.result.push(...lines(e.result)); g.issue.push(...lines(e.issue));
+    g.result.push(...lines(e.result)); g.detail.push(...lines(e.detail)); g.issue.push(...lines(e.issue));
     g.photos.push(...photos.filter((p) => p.entry_id === e.id));
   }
   const sections = [...byProj.entries()].sort((a, b) => (order.get(a[0]) ?? 99) - (order.get(b[0]) ?? 99))
@@ -686,6 +692,7 @@ function reportText(title, rep) {
       g.did.forEach((l) => out.push(`   - ${l}`));
       g.progress.forEach((l) => out.push(`   · 진행: ${l}`));
       g.result.forEach((l) => out.push(`   ▶ 결과: ${l}`));
+      g.detail.forEach((l) => out.push(`      · ${l}`));
       g.issue.forEach((l) => out.push(`   ※ 특이사항: ${l}`));
     });
     out.push("");
@@ -733,6 +740,7 @@ async function makePpt(title, rep) {
       g.did.forEach((l) => add(`   - ${l}`));
       g.progress.forEach((l) => add(`   · 진행: ${l}`, { color: "444444" }));
       g.result.forEach((l) => add(`   ▶ 결과: ${l}`, { bold: true }));
+      g.detail.forEach((l) => add(`        · ${l}`));
       g.issue.forEach((l) => add(`   ※ 특이사항: ${l}`, { color: "C00000" }));
       const h = n * 0.21 + 0.1;
       if (y + Math.min(h, 1) > BOTTOM) newSlide(heading + " (계속)");
@@ -855,7 +863,7 @@ async function renderSettings() {
     if (error) return fail(error); await loadProjects(); renderSettings();
   }));
   $$("[data-delp]").forEach((b) => (b.onclick = async () => {
-    if (!confirm("이 프로젝트를 삭제할까요?")) return;
+    if (!(await confirmDialog({ title: "이 프로젝트를 삭제할까요?", ok: "삭제", danger: true }))) return;
     const { error } = await sb.from("projects").delete().eq("id", b.dataset.delp);
     if (error) return toast(error.code === "23503" ? "일지가 있는 프로젝트라 삭제할 수 없어요. '숨김'을 쓰세요." : error.message, 4000);
     await loadProjects(); renderSettings();

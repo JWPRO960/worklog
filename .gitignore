@@ -8,3 +8,7 @@ supabase/2_cron.sql
 .DS_Store
 Thumbs.db
 supabase/0_전체설정_서울.sql
+
+# 기획 메모 (회사 공정 정보 포함, 공개 저장소에 올리지 않음)
+아이디어_백로그.md
+T-card_*.md

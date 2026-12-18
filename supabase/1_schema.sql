@@ -24,6 +24,7 @@ create table if not exists public.entries (
   status      text not null default '진행중', -- 진행중/완료/보류/대기
   progress    text not null default '',   -- 진행사항 메모
   result      text not null default '',   -- 결과
+  detail      text not null default '',   -- 내용 (결과 아래)
   issue       text not null default '',   -- 특이사항
   next_todo   text not null default '',   -- 다음 할 일
   starred     boolean not null default false, -- ★ 보고 포함

@@ -1,4 +1,4 @@
-// 사진 주석: 그리기(화면·PPT 공용) + PC 편집 화면 + 보기 화면
+// 사진 주석: 그리기(화면·PPT 공용) + 편집 화면(PC·폰) + 보기 화면
 // 주석은 원본 사진을 바꾸지 않고 photos.annotations(jsonb)에 "그림 정보"로 저장.
 // 좌표는 사진 크기에 대한 비율(0~1)이라 해상도와 상관없이 같은 자리에 그려짐.
 //  arrow/box/circle: {t, c, a:[x,y], b:[x,y]}
@@ -108,6 +108,23 @@ function modal(html) {
   return { m, close: () => { m.remove(); document.body.style.overflow = ""; } };
 }
 
+/* ---------- 확인 팝업 (브라우저 confirm 대신) ---------- */
+// ok/cancel 글자, danger면 확인 버튼이 빨강. 기본 포커스는 취소.
+export function confirmDialog({ title, message = "", ok = "확인", cancel = "취소", danger = false }) {
+  return new Promise((resolve) => {
+    const m = document.createElement("div"); m.className = "ann-modal dlg-modal";
+    m.innerHTML = `<div class="dlg"><h3></h3><p></p><div class="dlg-btns">
+      <button class="btn" data-v="0"></button><button class="btn ${danger ? "danger-fill" : "primary"}" data-v="1"></button></div></div>`;
+    m.querySelector("h3").textContent = title; m.querySelector("p").textContent = message;
+    const [bc, bo] = m.querySelectorAll("button"); bc.textContent = cancel; bo.textContent = ok;
+    document.body.appendChild(m); bc.focus();
+    const end = (v) => { document.removeEventListener("keydown", key, true); m.remove(); resolve(v); };
+    const key = (e) => { if (e.key === "Escape") { e.stopPropagation(); end(false); } };
+    document.addEventListener("keydown", key, true);
+    m.onclick = (e) => { if (e.target === m) end(false); else if (e.target.dataset.v) end(e.target.dataset.v === "1"); };
+  });
+}
+
 /* ---------- 보기 (폰·PC) ---------- */
 export async function openViewer({ url, annotations, caption, canEdit, onEdit }) {
   let showAnn = true;
@@ -136,42 +153,57 @@ export async function openViewer({ url, annotations, caption, canEdit, onEdit })
   };
 }
 
-/* ---------- 편집 (PC) ---------- */
+/* ---------- 편집 (PC·폰) ---------- */
 const TOOLS = [["arrow", "↗ 화살표"], ["box", "▭ 박스"], ["circle", "◯ 원"], ["text", "T 글자"], ["num", "① 번호"], ["dim", "↔ 치수선"], ["zoom", "🔍 확대원"]];
+const TOUCH = matchMedia("(pointer: coarse)").matches;
 const HINT = {
-  arrow: "드래그: 시작점 → 가리킬 곳", box: "드래그해서 박스", circle: "드래그해서 원", text: "글자를 넣을 곳 클릭",
-  num: "클릭할 때마다 ①②③ 순서로", dim: "한 번에 드래그해서 긋기 → 바로 치수 입력 (예: 7.8mm, Enter) · 수평·수직은 자동으로 곧게, Alt 누르면 자유롭게",
-  zoom: "① 확대할 부분을 드래그(중심→바깥) ② 크게 보여줄 위치 클릭 · 휠로 배율 조절",
+  arrow: "드래그: 시작점 → 가리킬 곳", box: "드래그해서 박스", circle: "드래그해서 원", text: "글자를 넣을 곳을 누르기",
+  num: "누를 때마다 ①②③ 순서로",
+  dim: TOUCH ? "한 번에 드래그해서 긋기 → 바로 치수 입력 · 수평·수직은 자동으로 곧게"
+    : "한 번에 드래그해서 긋기 → 바로 치수 입력 (예: 7.8mm, Enter) · 수평·수직은 자동으로 곧게, Alt 누르면 자유롭게",
+  zoom: TOUCH ? "① 확대할 부분을 드래그(중심→바깥) ② 크게 보여줄 위치 누르기"
+    : "① 확대할 부분을 드래그(중심→바깥) ② 크게 보여줄 위치 클릭 · 휠로 배율 조절",
 };
+const PINCH_HINT = " · 두 손가락으로 확대·이동";
 // 저장하면 새 주석 배열, 취소하면 null
 export function openEditor({ url, annotations, caption }) {
   return new Promise(async (resolve) => {
     const anns = structuredClone(annotations || []);
     let tool = "arrow", color = COLORS[0][0], drag = null, pendingZoom = null, mouse = null;
     const { m, close } = modal(`<div class="ann-box edit">
-      <div class="ann-bar">
-        ${TOOLS.map(([t, l]) => `<button class="btn small tool" data-t="${t}">${l}</button>`).join("")}
-        <span class="ann-sep"></span>
-        ${COLORS.map(([c, n]) => `<button class="ann-sw" data-c="${c}" title="${n}" style="background:${c}"></button>`).join("")}
-        <span class="ann-sep"></span>
-        <button class="btn small" data-a="undo" title="Ctrl+Z">↶ 되돌리기</button>
-        <button class="btn small" data-a="clear">모두 지우기</button>
+      <div class="ann-bar ann-top">
+        <button class="btn small" data-a="undo" title="Ctrl+Z">↶<span class="lbl"> 되돌리기</span></button>
+        <button class="btn small" data-a="clear">🗑<span class="lbl"> 모두 지우기</span></button>
+        <button class="btn small" data-a="fit" hidden>⤢<span class="lbl"> 원래 크기</span></button>
+        <span class="ann-zk" hidden>배율 <button class="btn small" data-a="zk-">−</button><b></b><button class="btn small" data-a="zk+">+</button></span>
         <span class="grow"></span>
         <button class="btn small" data-a="cancel">취소</button>
         <button class="btn small primary" data-a="save">저장</button></div>
+      <div class="ann-bar ann-tools">
+        ${TOOLS.map(([t, l]) => `<button class="btn small tool" data-t="${t}">${l}</button>`).join("")}
+        <span class="ann-sep"></span>
+        ${COLORS.map(([c, n]) => `<button class="ann-sw" data-c="${c}" title="${n}" style="background:${c}"></button>`).join("")}</div>
       <div class="ann-hint"></div>
-      <div class="ann-stage"><canvas style="cursor:crosshair;touch-action:none"></canvas></div>
+      <div class="ann-stage"><canvas style="cursor:crosshair"></canvas></div>
       <div class="ann-hint ann-cap2"></div></div>`);
     m.querySelector(".ann-cap2").textContent = caption ? "캡션: " + caption : "";
-    const cv = m.querySelector("canvas"), ctx = cv.getContext("2d");
+    const stage = m.querySelector(".ann-stage"), cv = m.querySelector("canvas"), ctx = cv.getContext("2d");
+    const hintEl = m.querySelector(".ann-hint"), fitBtn = m.querySelector('[data-a="fit"]'), zkEl = m.querySelector(".ann-zk");
     const img = await loadImage(url);
     let W = 0, H = 0;
+    // 확대·이동 (두 손가락 / 화면만 바뀌고 주석 좌표는 그대로)
+    const view = { z: 1, x: 0, y: 0 };
+    const applyView = () => {
+      cv.style.transform = view.z === 1 && !view.x && !view.y ? "" : `translate(${view.x}px,${view.y}px) scale(${view.z})`;
+      fitBtn.hidden = view.z === 1;
+    };
+    const resetView = () => { view.z = 1; view.x = view.y = 0; applyView(); };
     const fit = () => {
-      const st = m.querySelector(".ann-stage"), sc = Math.min(st.clientWidth / img.naturalWidth, st.clientHeight / img.naturalHeight);
-      const dpr = window.devicePixelRatio || 1;
+      const sc = Math.min(stage.clientWidth / img.naturalWidth, stage.clientHeight / img.naturalHeight);
+      const dpr = Math.min(3, (window.devicePixelRatio || 1) * (TOUCH ? 1.5 : 1)); // 폰은 확대해도 덜 뭉개지게
       cv.style.width = img.naturalWidth * sc + "px"; cv.style.height = img.naturalHeight * sc + "px";
       W = cv.width = Math.round(img.naturalWidth * sc * dpr); H = cv.height = Math.round(img.naturalHeight * sc * dpr);
-      paint();
+      resetView(); paint();
     };
     const paint = () => {
       const list = [...anns];
@@ -181,12 +213,13 @@ export function openEditor({ url, annotations, caption }) {
     };
     const pos = (e) => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
     const M = () => Math.max(W, H);
-    // 팝업(prompt) 대신 그 자리에 입력칸을 띄움 (Enter: 확인, Esc: 비우기)
+    // 팝업(prompt) 대신 입력칸을 띄움 (Enter: 확인, Esc: 비우기). 폰은 키보드에 안 가리게 위쪽에.
     const askInline = (pt, placeholder) => new Promise((res) => {
-      const r = cv.getBoundingClientRect();
+      const r = cv.getBoundingClientRect(), sr = stage.getBoundingClientRect();
       const inp = document.createElement("input");
-      inp.className = "ann-inline"; inp.placeholder = placeholder;
-      inp.style.left = r.left + pt[0] * r.width + "px"; inp.style.top = r.top + pt[1] * r.height + "px";
+      inp.className = "ann-inline"; inp.placeholder = placeholder; inp.enterKeyHint = "done";
+      if (TOUCH) { inp.style.left = sr.left + sr.width / 2 + "px"; inp.style.top = sr.top + 34 + "px"; }
+      else { inp.style.left = r.left + pt[0] * r.width + "px"; inp.style.top = r.top + pt[1] * r.height + "px"; }
       m.appendChild(inp); setTimeout(() => inp.focus(), 0);
       let done = false;
       const end = (v) => { if (done) return; done = true; inp.remove(); res(v); };
@@ -201,75 +234,107 @@ export function openEditor({ url, annotations, caption }) {
       if (Math.abs(ang - 90) < 7) return [a[0], b[1]];
       return b;
     };
+    const showHint = (t) => (hintEl.textContent = t + (TOUCH ? PINCH_HINT : ""));
+    const showZk = () => {
+      zkEl.hidden = !pendingZoom;
+      if (pendingZoom) zkEl.querySelector("b").textContent = ` ×${pendingZoom.k.toFixed(1)} `;
+    };
     const setTool = (t) => {
-      tool = t; pendingZoom = null;
+      tool = t; pendingZoom = null; showZk();
       m.querySelectorAll(".tool").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
-      m.querySelector(".ann-hint").textContent = HINT[t];
+      showHint(HINT[t]);
       paint();
     };
     const setColor = (c) => { color = c; m.querySelectorAll(".ann-sw").forEach((b) => b.classList.toggle("on", b.dataset.c === c)); };
     setTool("arrow"); setColor(color);
 
-    cv.onpointerdown = (e) => {
-      const p = pos(e);
-      if (pendingZoom) { anns.push({ ...pendingZoom, b: p }); pendingZoom = null; m.querySelector(".ann-hint").textContent = HINT.zoom; paint(); return; }
-      if (tool === "text") {
-        const c = color;
-        askInline(p, "글자 입력 후 Enter").then((s) => { if (s) anns.push({ t: "text", c, a: p, s }); paint(); });
+    // 포인터: 손가락 1개 = 그리기, 2개 = 확대·이동 (그리던 것은 취소)
+    // 글자·번호·확대원 놓기는 손을 뗄 때 처리 → 두 손가락 시작할 때 실수로 찍히지 않음
+    const pts = new Map(); let pinch = null, gestured = false, tap = null;
+    const two = () => { const [p1, p2] = [...pts.values()]; return { d: Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), c: [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2] }; };
+    const base = () => { const sr = stage.getBoundingClientRect(); return [sr.left + cv.offsetLeft, sr.top + cv.offsetTop]; };
+    stage.onpointerdown = (e) => {
+      pts.set(e.pointerId, [e.clientX, e.clientY]);
+      try { stage.setPointerCapture(e.pointerId); } catch {}
+      if (pts.size === 2) {
+        drag = null; tap = null; gestured = true; paint();
+        const g = two(); pinch = { ...g, z: view.z, x: view.x, y: view.y, L: base() };
         return;
       }
-      if (tool === "num") { const n = Math.max(0, ...anns.filter((x) => x.t === "num").map((x) => x.n)) + 1; anns.push({ t: "num", c: color, a: p, n }); paint(); return; }
-      drag = { a: p }; cv.setPointerCapture(e.pointerId);
+      if (pts.size > 2 || e.button > 0) return;
+      gestured = false;
+      const p = pos(e);
+      if (pendingZoom || tool === "text" || tool === "num") { tap = { p, id: e.pointerId }; mouse = p; if (pendingZoom) paint(); return; }
+      drag = { a: p, id: e.pointerId };
     };
-    cv.onpointermove = (e) => {
+    stage.onpointermove = (e) => {
+      if (pts.has(e.pointerId)) pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pinch && pts.size >= 2) {
+        const g = two(), z = Math.min(6, Math.max(1, pinch.z * g.d / pinch.d));
+        const [Lx, Ly] = pinch.L;
+        view.x = g.c[0] - Lx - (pinch.c[0] - Lx - pinch.x) * z / pinch.z;
+        view.y = g.c[1] - Ly - (pinch.c[1] - Ly - pinch.y) * z / pinch.z;
+        view.z = z; applyView(); return;
+      }
       const p = pos(e); mouse = p;
       if (pendingZoom) return paint();
-      if (!drag) return;
+      if (!drag || drag.id !== e.pointerId) return;
       if (tool === "zoom") {
         const r = Math.hypot((p[0] - drag.a[0]) * W, (p[1] - drag.a[1]) * H) / M();
         drag.shape = { t: "zoom", c: color, a: drag.a, r, b: drag.a, k: 1 }; // 끄는 동안은 원래 크기 원만
       } else drag.shape = { t: tool, c: color, a: drag.a, b: tool === "dim" || tool === "arrow" ? snap(drag.a, p, e.altKey) : p };
       paint();
     };
-    cv.onpointerup = () => {
-      if (!drag) return;
+    const up = (e) => {
+      pts.delete(e.pointerId);
+      if (pinch) { if (pts.size < 2) { pinch = null; if (view.z < 1.05) resetView(); } return; }
+      if (gestured) { if (!pts.size) gestured = false; return; }
+      if (tap && tap.id === e.pointerId) {
+        const p = tap.p; tap = null;
+        if (pendingZoom) { anns.push({ ...pendingZoom, b: p }); pendingZoom = null; showZk(); showHint(HINT.zoom); return paint(); }
+        if (tool === "text") { const c = color; askInline(p, "글자 입력 후 Enter").then((s) => { if (s) anns.push({ t: "text", c, a: p, s }); paint(); }); return; }
+        if (tool === "num") { const n = Math.max(0, ...anns.filter((x) => x.t === "num").map((x) => x.n)) + 1; anns.push({ t: "num", c: color, a: p, n }); return paint(); }
+      }
+      if (!drag || drag.id !== e.pointerId) return;
       const s = drag.shape; drag = null;
-      if (!s) return paint();
+      if (!s || e.type === "pointercancel") return paint();
       if (s.t === "zoom") {
         if (s.r * M() < 6) return paint();
         const k = Math.min(3, Math.max(1.5, 0.22 / s.r)); // 확대된 원이 사진의 대략 1/4 크기가 되게
-        pendingZoom = { ...s, k };
-        m.querySelector(".ann-hint").textContent = "② 크게 보여줄 위치를 클릭하세요 (휠: 배율 조절, Esc: 취소)";
+        pendingZoom = { ...s, k }; showZk();
+        hintEl.textContent = TOUCH ? "② 크게 보여줄 위치를 누르세요 (위 −/+ 로 배율)" : "② 크게 보여줄 위치를 클릭하세요 (휠·−/+: 배율, Esc: 취소)";
         return paint();
       }
       const len = Math.hypot((s.b[0] - s.a[0]) * W, (s.b[1] - s.a[1]) * H);
       if (len < 6) return paint();
       anns.push(s); paint(); // 선은 바로 그어짐
-      if (s.t === "dim") { // 이어서 가운데에 치수 입력칸
+      if (s.t === "dim") { // 이어서 치수 입력칸
         s.s = "";
         askInline([(s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2], "치수 (예: 7.8mm)").then((v) => { s.s = v; paint(); });
       }
     };
-    cv.onwheel = (e) => {
-      if (!pendingZoom) return;
-      e.preventDefault();
-      pendingZoom.k = Math.min(6, Math.max(1.2, pendingZoom.k * (e.deltaY < 0 ? 1.1 : 0.9)));
-      paint();
-    };
+    stage.onpointerup = up; stage.onpointercancel = up;
+    const zoomK = (f) => { if (!pendingZoom) return; pendingZoom.k = Math.min(6, Math.max(1.2, pendingZoom.k * f)); showZk(); paint(); };
+    stage.onwheel = (e) => { if (!pendingZoom) return; e.preventDefault(); zoomK(e.deltaY < 0 ? 1.1 : 0.9); };
     const finish = (val) => { window.removeEventListener("resize", fit); document.removeEventListener("keydown", onKey); close(); resolve(val); };
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); anns.pop(); paint(); }
-      else if (e.key === "Escape") { if (pendingZoom) { pendingZoom = null; setTool("zoom"); } }
+      else if (e.key === "Escape") { if (pendingZoom) setTool("zoom"); }
     };
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", fit);
-    m.onclick = (e) => {
-      const t = e.target;
+    m.onclick = async (e) => {
+      const t = e.target.closest("button"); if (!t) return;
       if (t.dataset.t) setTool(t.dataset.t);
       else if (t.dataset.c) setColor(t.dataset.c);
       else if (t.dataset.a === "undo") { anns.pop(); paint(); }
-      else if (t.dataset.a === "clear") { if (!anns.length || confirm("주석을 모두 지울까요?")) { anns.length = 0; paint(); } }
-      else if (t.dataset.a === "cancel") { if (JSON.stringify(anns) === JSON.stringify(annotations || []) || confirm("저장하지 않고 닫을까요?")) finish(null); }
+      else if (t.dataset.a === "fit") resetView();
+      else if (t.dataset.a === "zk+") zoomK(1.15);
+      else if (t.dataset.a === "zk-") zoomK(1 / 1.15);
+      else if (t.dataset.a === "clear") { if (anns.length && await confirmDialog({ title: "주석을 모두 지울까요?", ok: "지우기", danger: true })) { anns.length = 0; paint(); } }
+      else if (t.dataset.a === "cancel") {
+        if (JSON.stringify(anns) === JSON.stringify(annotations || []) || await confirmDialog({ title: "저장하지 않고 닫을까요?", message: "그린 주석이 사라져요.", ok: "닫기", danger: true })) finish(null);
+      }
       else if (t.dataset.a === "save") finish(anns);
     };
     fit();
