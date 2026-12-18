@@ -189,7 +189,7 @@ async function renderNew() {
   view.innerHTML = `<div class="card">
     <label>양식</label><select id="n_tpl">${tpls.map((t) => `<option value="${t.id}" ${t.id === lastTpl.id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select>
     <div class="tc-grid2">
-      <div><label>LOT No.</label><input id="n_no" type="text" value="${esc(last.lot_no || "")}" placeholder="예: SPS2606"></div>
+      <div><label>LOT No.</label><input id="n_no" type="text" value="${esc(last.lot_no || "")}" placeholder="예: ABC123"></div>
       <div><label>번호</label><input id="n_seq" type="text" inputmode="numeric" placeholder="예: 2"></div>
       <div><label>Device</label><input id="n_dev" type="text"></div>
       <div><label>Remark</label><input id="n_rem" type="text" placeholder="예: 1차"></div>
@@ -510,7 +510,7 @@ async function renderTemplates() {
       <div class="muted tc-flow">${t.steps.map((s) => esc(s.name)).join(" → ")}</div></a>`).join("") || `<div class="card muted center">양식이 없어요</div>`}
     <button class="btn block" id="t_new">＋ 빈 양식 만들기</button>`;
   $("#t_new").onclick = async () => {
-    const name = prompt("양식 이름 (예: 350bar)"); if (!name?.trim()) return;
+    const name = prompt("양식 이름 (예: 제품명)"); if (!name?.trim()) return;
     const { data, error } = await sb.from("tc_templates").insert({ name: name.trim(), steps: [] }).select().single();
     if (error) return toast("실패: " + error.message, 4000);
     location.hash = "#/tpl?id=" + data.id;

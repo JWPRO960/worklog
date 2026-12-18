@@ -28,7 +28,7 @@ create table if not exists public.tc_lots (
   template_name text not null default '',
   product       text not null default '',
   lot_no        text not null default '',
-  lot_seq       text not null default '',   -- LOT 번호 (예: SPS2606 - 2 의 2)
+  lot_seq       text not null default '',   -- LOT 번호 (예: ABC123 - 2 의 2)
   device        text not null default '',
   remark        text not null default '',
   steps         jsonb not null default '[]',
