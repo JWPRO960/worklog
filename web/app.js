@@ -836,6 +836,7 @@ async function renderSettings() {
 
   <div class="card"><h2>기타</h2>
     ${installPrompt ? `<button class="btn block" id="s_install">📲 홈 화면에 설치</button>` : `<p class="muted">홈 화면 설치: Chrome 메뉴(⋮) → '홈 화면에 추가' 또는 '앱 설치'</p>`}
+    <a class="btn block" style="margin-top:8px" href="tcard.html">🧪 T-card (시험판)</a>
     <button class="btn block" style="margin-top:8px" id="s_backup">💾 전체 백업 다운로드 (JSON)</button>
     <p class="muted" style="margin-top:12px">${esc(user.email)}</p>
     <button class="btn danger block" id="s_logout">로그아웃</button></div>`;
